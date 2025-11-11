@@ -1,0 +1,270 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  COACH
+  CLIENT
+}
+
+enum SubscriptionTier {
+  BASIC
+  PREMIUM
+  PLATINUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  PENDING
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum MeetingType {
+  IN_PERSON
+  VIDEO_CALL
+}
+
+enum DifficultyLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  role          Role
+  name          String
+  profilePhoto  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  coach         Coach?
+  client        Client?
+  sentMessages  Message[] @relation("SentMessages")
+  receivedMessages Message[] @relation("ReceivedMessages")
+
+  @@index([email])
+}
+
+model Coach {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio             String?
+  specialization  String[]
+  hourlyRate      Float?
+  certifications  String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  clients         Client[]
+  subscriptions   Subscription[]
+  dietPlans       DietPlan[]
+  workoutPlans    WorkoutPlan[]
+  appointments    Appointment[]
+
+  @@index([userId])
+}
+
+model Client {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coachId           String?
+  coach             Coach?   @relation(fields: [coachId], references: [id], onDelete: SetNull)
+
+  // Personal Information
+  age               Int?
+  gender            String?
+  startingWeight    Float?
+  currentWeight     Float?
+  targetWeight      Float?
+  height            Float?
+  dietaryRestrictions String[]
+  healthConditions  String[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  subscriptions     Subscription[]
+  clientPlans       ClientPlan[]
+  progressEntries   ProgressEntry[]
+  appointments      Appointment[]
+
+  @@index([userId])
+  @@index([coachId])
+}
+
+model Subscription {
+  id              String              @id @default(cuid())
+  coachId         String
+  coach           Coach               @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  clientId        String
+  client          Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  tier            SubscriptionTier
+  monthlyPrice    Float
+  status          SubscriptionStatus  @default(PENDING)
+  startDate       DateTime
+  endDate         DateTime?
+  autoRenew       Boolean             @default(true)
+
+  // Stripe Integration
+  stripeSubscriptionId String?       @unique
+  stripeCustomerId     String?
+
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([coachId])
+  @@index([clientId])
+  @@index([stripeSubscriptionId])
+}
+
+model Message {
+  id              String    @id @default(cuid())
+  senderId        String
+  sender          User      @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId      String
+  receiver        User      @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  content         String
+  isRead          Boolean   @default(false)
+  parentMessageId String?
+  parentMessage   Message?  @relation("MessageThread", fields: [parentMessageId], references: [id], onDelete: SetNull)
+  replies         Message[] @relation("MessageThread")
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([parentMessageId])
+  @@index([createdAt])
+}
+
+model DietPlan {
+  id              String   @id @default(cuid())
+  coachId         String
+  coach           Coach    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+
+  name            String
+  description     String?
+  targetCalories  Int
+  proteinGrams    Int
+  carbsGrams      Int
+  fatsGrams       Int
+  meals           Json     // Flexible JSON structure for meal details
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  clientPlans     ClientPlan[]
+
+  @@index([coachId])
+}
+
+model WorkoutPlan {
+  id              String          @id @default(cuid())
+  coachId         String
+  coach           Coach           @relation(fields: [coachId], references: [id], onDelete: Cascade)
+
+  name            String
+  description     String?
+  difficulty      DifficultyLevel
+  durationWeeks   Int
+  workouts        Json            // Flexible JSON structure for workout details
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  // Relations
+  clientPlans     ClientPlan[]
+
+  @@index([coachId])
+}
+
+model ClientPlan {
+  id              String    @id @default(cuid())
+  clientId        String
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Either dietPlanId or workoutPlanId will be set
+  dietPlanId      String?
+  dietPlan        DietPlan? @relation(fields: [dietPlanId], references: [id], onDelete: Cascade)
+  workoutPlanId   String?
+  workoutPlan     WorkoutPlan? @relation(fields: [workoutPlanId], references: [id], onDelete: Cascade)
+
+  assignedDate    DateTime  @default(now())
+  isCompleted     Boolean   @default(false)
+  progressNotes   String?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([clientId])
+  @@index([dietPlanId])
+  @@index([workoutPlanId])
+}
+
+model ProgressEntry {
+  id              String   @id @default(cuid())
+  clientId        String
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  date            DateTime @default(now())
+  weight          Float?
+  photoUrls       String[]
+  energyLevel     Int?     // 1-10 scale
+  mood            String?
+  adherenceNotes  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([date])
+}
+
+model Appointment {
+  id              String           @id @default(cuid())
+  coachId         String
+  coach           Coach            @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  clientId        String
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  scheduledDate   DateTime
+  duration        Int              // Duration in minutes
+  meetingType     MeetingType
+  videoLink       String?
+  status          AppointmentStatus @default(SCHEDULED)
+  notes           String?
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([coachId])
+  @@index([clientId])
+  @@index([scheduledDate])
+}
